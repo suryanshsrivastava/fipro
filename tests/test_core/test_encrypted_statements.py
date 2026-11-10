@@ -307,4 +307,5 @@ def test_dashboard_header_is_filled_from_data_not_a_loading_placeholder(dashboar
 
     assert "Loading..." not in html
     assert "id=summary" in html
-    assert "renderSummary();" in html
+    script = urllib.request.urlopen(dashboard_url.rstrip("/") + "/static/dashboard.js").read().decode()
+    assert "renderSummary();" in script
