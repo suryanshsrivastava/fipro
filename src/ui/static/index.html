@@ -7,11 +7,13 @@
 <link rel="stylesheet" href="/static/dashboard.css">
 </head>
 <body>
+<aside id=side><div class=brand>Fipro</div>
+<nav id=tabs><button data-tab=month><i>▦</i>Monthly</button><button data-tab=tx><i>☰</i>Transactions</button><button data-tab=review><i>✎</i>Review<span class=n id=review_n></span></button><button data-tab=subs><i>↻</i>Subscriptions</button><button data-tab=work><i>⇪</i>Work claims<span class=n id=work_n></span></button><button data-tab=budgets><i>◐</i>Budgets</button><button data-tab=tasks><i>✓</i>Tasks<span class=n id=tasks_n></span></button></nav>
+</aside>
 <header>
-  <h1>Fipro Dashboard</h1>
+  <h1>Overview</h1>
   <div class=subtitle id=summary>—</div>
   <div class=subtitle id=coverage></div>
-  <nav id=tabs><button data-tab=month>Monthly</button><button data-tab=tx>Transactions</button><button data-tab=review>Review<span class=n id=review_n></span></button><button data-tab=subs>Subscriptions</button><button data-tab=work>Work claims<span class=n id=work_n></span></button><button data-tab=budgets>Budgets</button><button data-tab=tasks>Tasks<span class=n id=tasks_n></span></button></nav>
 </header>
 <section id=locked aria-label="Locked statements"></section>
 <div id=screen-month hidden></div>
