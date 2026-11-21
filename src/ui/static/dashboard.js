@@ -211,10 +211,11 @@ function txnRow(r, view) {
   const when = view === 'list' ? `<span>${esc(r.transaction_date)}</span><span class=tm>${esc(r.time) || '—'}</span>` : `<span class=tm>${esc(r.time) || '—'}</span>`;
   const who = view === 'list' ? esc(r.description.replace(/\s+/g, ' ')) : esc(r.counterparty || r.description);
   const amount = `<span class=a>${sign}${inr(Math.abs(amt))}</span>`, bank = `<span>${esc(r.source_bank)}</span>`, what = `<span class=d title="${esc(r.description)}">${who}</span>`;
-  row.innerHTML = when + (view === 'list' ? amount + bank + what : bank + what + amount) + `<input list=categories placeholder="category…" value="${esc(r.category)}"><button class=friend title="Settlement with a friend: kept out of spend and income">Friend</button>`;
+  row.innerHTML = when + (view === 'list' ? amount + bank + what : bank + what + amount) + `<input list=categories placeholder="category…" value="${esc(r.category)}"><button class=friend title="Settlement with a friend: kept out of spend and income">Friend</button><button class=cardbill title="Card bill payment: kept out of spend, the card statement counts the purchases">Card bill</button>`;
   const input = row.querySelector('input');
   input.addEventListener('change', () => labelTxn(r, input.value.trim(), input));
-  row.querySelector('button').addEventListener('click', () => labelTxn(r, 'Settlements/Friends', input));
+  row.querySelector('.friend').addEventListener('click', () => labelTxn(r, 'Settlements/Friends', input));
+  row.querySelector('.cardbill').addEventListener('click', () => labelTxn(r, 'Cards/Bill payment', input));
   return row;
 }
 function renderCal() {

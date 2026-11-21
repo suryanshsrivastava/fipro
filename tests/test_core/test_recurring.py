@@ -67,6 +67,17 @@ def test_settlement_label_makes_a_transfer_only_when_labelled(tmp_path):
     assert other.status == TransactionStatus.PENDING
 
 
+def test_card_bill_label_makes_a_transfer(tmp_path):
+    from src.core.annotations import apply_annotations, set_label
+    from src.models.transactions import TransactionStatus
+
+    bill, rent = _debit(date(2026, 11, 9), "36271", who="CRED"), _debit(date(2026, 11, 9), "20320", who="CRED")
+    ann, rules = str(tmp_path / "a.csv"), str(tmp_path / "r.csv")
+    set_label(ann, bill.hash, "category", "Cards/Bill payment")
+    apply_annotations([bill, rent], ann, rules)
+    assert (bill.status, rent.status) == (TransactionStatus.TRANSFER, TransactionStatus.PENDING)
+
+
 D_ = TransactionType.DEBIT
 
 
