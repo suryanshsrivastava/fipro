@@ -238,18 +238,23 @@ def find_new_statement(since: float, bank_dir: Path, *, wait_seconds: int = 60) 
 
 
 def validate_statement_header(path: Path, must_contain: str = "Statement") -> None:
-    import xlrd
+    if path.suffix.lower() == ".xlsx":
+        import openpyxl
 
-    wb = xlrd.open_workbook(str(path))
-    sh = wb.sheet_by_index(0)
-    text = "\n".join(str(sh.cell_value(r, c)) for r in range(min(25, sh.nrows)) for c in range(min(6, sh.ncols)))
-    if must_contain not in text:
+        sheet = openpyxl.load_workbook(path, read_only=True).worksheets[0]
+        text = "\n".join(str(c) for row in sheet.iter_rows(max_row=25, max_col=6, values_only=True) for c in row)
+    else:
+        import xlrd
+
+        sh = xlrd.open_workbook(str(path)).sheet_by_index(0)
+        text = "\n".join(str(sh.cell_value(r, c)) for r in range(min(25, sh.nrows)) for c in range(min(6, sh.ncols)))
+    if must_contain.lower() not in text.lower():
         raise SystemExit(f"{path} does not look like a statement (no {must_contain!r} found).")
     print(f"Validated statement header present in {path.name}.")
 
 
 def file_into_corpus(path: Path, bank_dir: Path, bank_prefix: str, from_date: date, to_date: date) -> Path:
-    dest = bank_dir / f"{bank_prefix}_statement_{from_date}_to_{to_date}.xls"
+    dest = bank_dir / f"{bank_prefix}_statement_{from_date}_to_{to_date}{path.suffix.lower()}"
     if dest.exists():
         raise SystemExit(f"{dest} already exists; refusing to overwrite.")
     shutil.move(str(path), str(dest))
