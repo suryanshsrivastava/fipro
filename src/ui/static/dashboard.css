@@ -45,7 +45,7 @@
   #screen-review .drow { display: grid; grid-template-columns: 92px 52px 80px 90px 1fr; gap: 10px; font-size: 12px; padding: 3px 0; color: #cbd5e1; }
   #screen-review .drow .tm { color: var(--muted); font-variant-numeric: tabular-nums; } #screen-review .drow .a { text-align: right; font-variant-numeric: tabular-nums; }
   #screen-review .drow .d { color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #screen-review .trow.list { grid-template-columns: 84px 42px 62px 64px minmax(80px, 1fr) 150px 62px; gap: 8px; padding: 3px 0; font-size: 12px; } #screen-review .trow.cal { grid-template-columns: 42px 84px minmax(80px, 1fr) 70px 150px 62px; }
+  #screen-review .trow.list { grid-template-columns: 84px 42px 62px 64px minmax(80px, 1fr) 150px 62px 74px; gap: 8px; padding: 3px 0; font-size: 12px; } #screen-review .trow.cal { grid-template-columns: 42px 84px minmax(80px, 1fr) 70px 150px 62px 74px; }
   #screen-review .det { padding-right: 16px; } #screen-review .trow .tm { color: var(--muted); font-variant-numeric: tabular-nums; } #screen-review .trow .a { text-align: right; font-variant-numeric: tabular-nums; }
   #screen-review .trow .d { color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #screen-review .trow input { padding: 3px 8px; font-size: 12px; }
   #screen-review .item:hover { background: var(--bg); } #screen-review .item .when { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; } #screen-review .item .d { color: #64748b; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -160,3 +160,4 @@
     #side { position: static; width: auto; flex-direction: row; align-items: center; padding: 8px 12px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--raised); }
     #side .brand { display: none; } #tabs { flex-direction: row; } #tabs button { white-space: nowrap; padding: 7px 10px; } #tabs button i { display: none; }
   }
+  #screen-review .trow button { white-space: nowrap; font-size: 11px; padding: 4px 6px; }
