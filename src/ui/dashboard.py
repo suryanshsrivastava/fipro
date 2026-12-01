@@ -24,7 +24,11 @@ from src.exporters.report import summarize_pipeline_run
 from src.ui.dashboard_data import load_csv_data as _load_csv_data
 
 _STATIC = Path(__file__).parent / "static"
-_STATIC_TYPES = {"dashboard.css": "text/css", "dashboard.js": "text/javascript"}
+# URL name -> (file, content type). Paths come from this table, never from the request.
+_STATIC_FILES = {
+    name: (_STATIC / name, content_type)
+    for name, content_type in {"dashboard.css": "text/css", "dashboard.js": "text/javascript"}.items()
+}
 
 
 def _html_template() -> str:
@@ -82,9 +86,9 @@ def build_server(csv_path: str, port: int, settings: Settings | None = None) -> 
                     .replace("{{SUGGESTIONS}}", _script_json(suggestions))
                 )
                 self._send(200, "text/html; charset=utf-8", html.encode())
-            elif self.path.startswith("/static/") and self.path[8:] in _STATIC_TYPES:
-                name = self.path[8:]
-                self._send(200, _STATIC_TYPES[name] + "; charset=utf-8", (_STATIC / name).read_bytes())
+            elif self.path.startswith("/static/") and self.path[8:] in _STATIC_FILES:
+                static_file, content_type = _STATIC_FILES[self.path[8:]]
+                self._send(200, content_type + "; charset=utf-8", static_file.read_bytes())
             elif self.path == "/tasks" and settings:
                 rows = current_rows()
                 self._send_json(
