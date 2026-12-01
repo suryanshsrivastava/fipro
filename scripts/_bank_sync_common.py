@@ -4,8 +4,7 @@ fetch, dedicated-window browser automation harness, and corpus filing. Bank-spec
 login/OTP/statement-download flows stay in each bank's own script; only the reusable
 skeleton lives here.
 
-Credential handling never puts a password through an agent's hands: it comes from the
-`bw` CLI, used either interactively (this script's own `getpass` prompt, run directly by
+Credentials come from the `bw` CLI, used either interactively (this script's own `getpass` prompt, run directly by
 a human in their own terminal) or via a pre-unlocked session (BW_SESSION env var, or a
 session-key file at BW_SESSION_FILE / ~/.config/bw-cli/session the human created
 themselves with `bw unlock --raw > that-file`) so a later automated run never needs to
@@ -33,6 +32,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TARGET_FILE_ENV = "BANK_SYNC_TARGET_FILE"
+DOWNLOAD_DIR_ENV = "BANK_SYNC_DOWNLOAD_DIR"  # read by name in OPEN_WINDOW_SCRIPT
 DEFAULT_BW_SESSION_FILE = Path.home() / ".config" / "bw-cli" / "session"
 
 # Every phase script sources this first: switches to the dedicated window created for
@@ -63,7 +63,17 @@ h.switch_tab(target_id)
 open(os.environ["'''
     + TARGET_FILE_ENV
     + r""""], "w").write(json.dumps({"target_id": target_id}))
+# Every download of this run lands in its own folder outside the corpus (browser-wide until restored).
+cdp("Browser.setDownloadBehavior", behavior="allow", downloadPath=os.environ["BANK_SYNC_DOWNLOAD_DIR"])
 print("WINDOW_OPENED", target_id)
+"""
+)
+
+RESTORE_DOWNLOADS_SCRIPT = (
+    SWITCH_TO_WINDOW
+    + r"""
+cdp("Browser.setDownloadBehavior", behavior="default")
+print("DOWNLOADS_RESTORED")
 """
 )
 
@@ -100,7 +110,8 @@ def needed_range(bank: str, explicit_from: str | None, explicit_to: str | None) 
 
 
 # --------------------------------------------------------------------------- #
-# Credentials: Bitwarden CLI only, never printed, cleared after use.
+# Credentials: Bitwarden CLI only. They reach the login phase as environment variables of that one
+# browser-harness process and are never printed; run_phase turns browser-harness recording off.
 # --------------------------------------------------------------------------- #
 
 
@@ -144,7 +155,7 @@ def bw_field(item_search: str, field: str, session: str) -> str:
         raise SystemExit(
             f"bw get {field} {item_search!r} failed: {result.stderr.strip() or 'no message'}\n"
             "Find the item id with: bw list items --search <name> | jq '.[] | {id, name}' "
-            "and pass it as --item-id or BW_HDFC_ITEM_ID."
+            "and pass it as --item-id or the bank's BW_<BANK>_ITEM_ID."
         )
     return result.stdout.strip()
 
@@ -183,7 +194,8 @@ def run_phase(
     name: str, script: str, *, env_extra: dict[str, str] | None = None, timeout: int = 90, bu_name: str = "bank-sync"
 ) -> str:
     """Pipe `script` into `browser-harness` and return its stdout."""
-    env = {**os.environ, "BU_CDP_WS": cdp_ws_url(), "BU_NAME": bu_name, **(env_extra or {})}
+    # BH_RECORD=0: recordings screenshot every typed value, and only mask type=password inputs.
+    env = {**os.environ, "BU_CDP_WS": cdp_ws_url(), "BU_NAME": bu_name, "BH_RECORD": "0", **(env_extra or {})}
     print(f"-- {name} --", file=sys.stderr)
     result = subprocess.run(["browser-harness"], input=script, env=env, text=True, capture_output=True, timeout=timeout)
     if result.stdout:
@@ -195,29 +207,35 @@ def run_phase(
 
 @contextmanager
 def dedicated_window() -> Iterator[dict[str, str]]:
-    """Opens a fresh browser window for the duration of the block, yields the env dict
-    every run_phase() call for that block must receive, and closes the window after —
-    even on an exception."""
+    """Opens a fresh browser window whose downloads go to a new temporary folder outside the corpus,
+    and yields the env dict every run_phase() call in the block must receive. Afterwards it restores
+    the browser's download behaviour and, on success, closes the window and removes the folder. A
+    failure leaves both, so the failing step can be inspected and fixed in place."""
     with tempfile.NamedTemporaryFile(prefix="bank_sync_target_", suffix=".json", delete=False) as tf:
         target_file = Path(tf.name)
-    window_env = {TARGET_FILE_ENV: str(target_file)}
-    opened = failed = False
+    download_dir = Path(tempfile.mkdtemp(prefix="bank_sync_download_"))
+    window_env = {TARGET_FILE_ENV: str(target_file), DOWNLOAD_DIR_ENV: str(download_dir)}
+    opened = succeeded = False
     try:
         run_phase("open-window", OPEN_WINDOW_SCRIPT, env_extra=window_env)
         opened = True
         yield window_env
-    except BaseException:
-        failed = True  # leave the window open, logged in, so the failing step can be inspected and fixed in place
-        print(f"\nStep failed: the browser window is left open. Target file: {target_file}", file=sys.stderr)
-        raise
+        succeeded = True
     finally:
-        if opened and not failed:
+        if opened:  # restore while the window still exists: browser-harness refuses to send from a closed tab
+            try:
+                run_phase("restore-downloads", RESTORE_DOWNLOADS_SCRIPT, env_extra=window_env, timeout=20)
+            except SystemExit as exc:
+                print(f"(could not restore the browser's download behaviour: {exc})", file=sys.stderr)
+        if succeeded:
             try:
                 run_phase("close-window", CLOSE_WINDOW_SCRIPT, env_extra=window_env, timeout=20)
             except SystemExit as exc:
                 print(f"(could not close the dedicated window cleanly: {exc})", file=sys.stderr)
-        if not failed:
+            shutil.rmtree(download_dir, ignore_errors=True)
             target_file.unlink(missing_ok=True)
+        elif opened:
+            print(f"\nStep failed: the browser window is left open; downloads are in {download_dir}", file=sys.stderr)
 
 
 # --------------------------------------------------------------------------- #
@@ -225,25 +243,18 @@ def dedicated_window() -> Iterator[dict[str, str]]:
 # --------------------------------------------------------------------------- #
 
 
-def find_new_statement(since: float, bank_dir: Path, *, wait_seconds: int = 60) -> Path:
-    candidates_dirs = [Path.home() / "Downloads", bank_dir, bank_dir / "current"]
-    deadline = time.time() + wait_seconds
-    seen: set[Path] = set()
-    while time.time() < deadline:
-        for d in candidates_dirs:
-            if not d.is_dir():
-                continue
-            for f in d.glob("*.xls*"):
-                try:
-                    if f.stat().st_mtime >= since and f not in seen:
-                        seen.add(f)
-                except OSError:
-                    continue
-        if seen:
-            time.sleep(1)  # give the browser a moment to finish writing
-            return max(seen, key=lambda p: p.stat().st_mtime)
+def find_new_statement(window_env: dict[str, str], *, wait_seconds: int = 60) -> Path:
+    """The one finished download in this run's own download folder."""
+    download_dir = Path(window_env[DOWNLOAD_DIR_ENV])
+    for _ in range(wait_seconds):
+        files = list(download_dir.iterdir())
+        finished = [f for f in files if not f.name.endswith(".crdownload")]
+        if len(finished) > 1:
+            raise SystemExit(f"Expected one statement in {download_dir}, found {sorted(f.name for f in finished)}.")
+        if finished and len(files) == 1:
+            return finished[0]
         time.sleep(1)
-    raise SystemExit(f"No new statement file appeared within {wait_seconds}s.")
+    raise SystemExit(f"No finished statement appeared in {download_dir} within {wait_seconds}s.")
 
 
 def validate_statement_header(path: Path, must_contain: str = "Statement") -> None:
@@ -269,13 +280,3 @@ def file_into_corpus(path: Path, bank_dir: Path, bank_prefix: str, from_date: da
     shutil.move(str(path), str(dest))
     dest.chmod(0o444)
     return dest
-
-
-def cleanup_staging(bank_dir: Path) -> None:
-    staging = bank_dir / "current"
-    if staging.is_dir():
-        for leftover in staging.iterdir():
-            if leftover.name != "audit_log.csv":
-                leftover.unlink(missing_ok=True)
-        with suppress(OSError):  # non-empty (audit_log.csv or a stray file): leave it, not our call
-            staging.rmdir()

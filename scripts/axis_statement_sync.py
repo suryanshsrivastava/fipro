@@ -31,7 +31,6 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -40,7 +39,6 @@ from _bank_sync_common import (  # noqa: E402
     SWITCH_TO_WINDOW,
     bw_field,
     bw_unlocked_session,
-    cleanup_staging,
     dedicated_window,
     file_into_corpus,
     find_new_statement,
@@ -164,22 +162,13 @@ def main() -> None:
         return
     print(f"Downloading AXIS statement for {from_date} to {to_date}.")
 
+    session = bw_unlocked_session()
+    credentials = {
+        "AXIS_USERNAME": bw_field(args.item_id, "username", session),
+        "AXIS_PASSWORD": bw_field(args.item_id, "password", session),
+    }
     with dedicated_window() as window_env:
-        session = bw_unlocked_session()
-        username = bw_field(args.item_id, "username", session)
-        password = bw_field(args.item_id, "password", session)
-        try:
-            login_out = run_phase(
-                "login",
-                LOGIN_SCRIPT,
-                env_extra={
-                    "AXIS_USERNAME": username,
-                    "AXIS_PASSWORD": password,
-                    **window_env,
-                },
-            )
-        finally:
-            del password
+        login_out = run_phase("login", LOGIN_SCRIPT, env_extra={**credentials, **window_env})
 
         if "ALREADY_LOGGED_IN" in login_out:
             pass
@@ -194,16 +183,14 @@ def main() -> None:
         else:
             raise SystemExit(f"Unexpected login state:\n{login_out}")
 
-        since = time.time()
         download_script = DOWNLOAD_SCRIPT.replace("__FROM__", from_date.strftime("%d/%m/%Y")).replace(
             "__TO__", to_date.strftime("%d/%m/%Y")
         )
         run_phase("download", download_script, env_extra=window_env)
 
-        new_file = find_new_statement(since, BANK_DIR)
+        new_file = find_new_statement(window_env)
         validate_statement_header(new_file)
         dest = file_into_corpus(new_file, BANK_DIR, "axis", from_date, to_date)
-        cleanup_staging(BANK_DIR)
         print(f"Filed statement as {dest} (read-only).")
 
     if not args.skip_process:

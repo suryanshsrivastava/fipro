@@ -22,7 +22,6 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-import time
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -32,7 +31,6 @@ from _bank_sync_common import (  # noqa: E402
     SWITCH_TO_WINDOW,
     bw_field,
     bw_unlocked_session,
-    cleanup_staging,
     dedicated_window,
     file_into_corpus,
     find_new_statement,
@@ -77,7 +75,7 @@ DOWNLOAD_SCRIPT = (
     + r"""
 import json, os, time
 from_date, to_date = "__FROM__", "__TO__"   # DD/MM/YYYY; the YONO datepicker reads day-first
-download_dir = os.environ["SBI_DOWNLOAD_DIR"]
+download_dir = os.environ["BANK_SYNC_DOWNLOAD_DIR"]  # set by dedicated_window, which routes downloads there
 def fail(msg):
     print("STEP_FAILED:", msg); print("url:", page_info()["url"])
     print("text:", (js("document.body.innerText") or "")[:1200]); raise SystemExit(1)
@@ -126,20 +124,15 @@ errors = js("Array.from(document.querySelectorAll('mat-error')).filter(e=>e.offs
 if errors:
     fail("form errors: " + errors)
 
-# The statement arrives as a browser download; send it to the staging dir, then restore the browser default.
-cdp("Browser.setDownloadBehavior", behavior="allow", downloadPath=download_dir)
-try:
-    click_text("button", "Download")
-    for _ in range(60):
-        time.sleep(1)
-        if [f for f in os.listdir(download_dir) if not f.endswith(".crdownload")]:
-            print("DOWNLOADED", os.listdir(download_dir)); break
-        if "Download Failed" in (js("document.body.innerText") or ""):
-            fail("SBI answered Download Failed (often an expired session; log in again and rerun)")
-    else:
-        fail("no file arrived within 60s")
-finally:
-    cdp("Browser.setDownloadBehavior", behavior="default")
+click_text("button", "Download")
+for _ in range(60):
+    time.sleep(1)
+    if [f for f in os.listdir(download_dir) if not f.endswith(".crdownload")]:
+        print("DOWNLOADED", os.listdir(download_dir)); break
+    if "Download Failed" in (js("document.body.innerText") or ""):
+        fail("SBI answered Download Failed (often an expired session; log in again and rerun)")
+else:
+    fail("no file arrived within 60s")
 """
 )
 
@@ -183,34 +176,27 @@ def main() -> None:
         return
     print(f"Downloading SBI statement for {from_date} to {to_date}.")
 
+    session = bw_unlocked_session()
+    credentials = {
+        "SBI_USERNAME": bw_field(args.item_id, "username", session),
+        "SBI_PASSWORD": bw_field(args.item_id, "password", session),
+    }
     with dedicated_window() as window_env:
-        session = bw_unlocked_session()
-        username = bw_field(args.item_id, "username", session)
-        password = bw_field(args.item_id, "password", session)
-        try:
-            out = run_phase(
-                "login", LOGIN_SCRIPT, env_extra={"SBI_USERNAME": username, "SBI_PASSWORD": password, **window_env}
-            )
-        finally:
-            del password
+        out = run_phase("login", LOGIN_SCRIPT, env_extra={**credentials, **window_env})
         if "UNEXPECTED_STATE" in out:
             raise SystemExit("Could not find the SBI login fields; see the page dump above.")
         input(
             "\nSolve the captcha, log in and enter the OTP in the browser, wait for the home page, then press Enter here..."
         )
 
-        since = time.time()
         script = DOWNLOAD_SCRIPT.replace("__FROM__", from_date.strftime("%d/%m/%Y")).replace(
             "__TO__", to_date.strftime("%d/%m/%Y")
         )
-        staging = BANK_DIR / "current"
-        staging.mkdir(exist_ok=True)
-        run_phase("download", script, env_extra={"SBI_DOWNLOAD_DIR": str(staging.resolve()), **window_env})
+        run_phase("download", script, env_extra=window_env)
 
-        new_file = find_new_statement(since, BANK_DIR)
+        new_file = find_new_statement(window_env)
         validate_with_fipro(new_file, from_date, to_date)
         dest = file_into_corpus(new_file, BANK_DIR, "sbi", from_date, to_date)
-        cleanup_staging(BANK_DIR)
         print(f"Filed statement as {dest} (read-only).")
 
     if not args.skip_process:
