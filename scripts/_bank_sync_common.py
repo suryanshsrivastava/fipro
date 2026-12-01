@@ -20,6 +20,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -157,6 +158,14 @@ def cdp_ws_url() -> str:
     url = os.environ.get("BU_CDP_WS")
     if url:
         return url
+    # Remote debugging turned on from chrome://inspect serves no /json/version; the browser writes its
+    # port and ws path to DevToolsActivePort instead. A file left by a browser that is no longer running is skipped.
+    for profile in (".config/BraveSoftware/Brave-Browser", ".config/chromium", ".config/google-chrome"):
+        active = Path.home() / profile / "DevToolsActivePort"
+        lines = active.read_text().split() if active.exists() else []
+        if len(lines) >= 2:
+            with suppress(OSError), socket.create_connection(("127.0.0.1", int(lines[0])), timeout=1):
+                return f"ws://127.0.0.1:{lines[0]}{lines[1]}"
     try:
         with urllib.request.urlopen("http://127.0.0.1:9222/json/version", timeout=3) as resp:
             info = json.loads(resp.read())
