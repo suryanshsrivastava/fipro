@@ -39,9 +39,7 @@ class DummyParser:
 def _mock_parser_registry(monkeypatch: pytest.MonkeyPatch, parser: DummyParser) -> None:
     class FakeRegistry:
         def extract_transactions(self, filepath, **_kwargs):
-            return ExtractedStatement(
-                parser=parser, dataframe=None, transactions=parser.extract_transactions(None, filepath)
-            )
+            return ExtractedStatement(bank=parser.bank_name, transactions=parser.extract_transactions(None, filepath))
 
     monkeypatch.setattr(orchestrator, "get_default_parser_registry", lambda: FakeRegistry())
 

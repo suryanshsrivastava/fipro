@@ -11,6 +11,13 @@ from msoffcrypto.exceptions import DecryptionError, FileFormatError, InvalidKeyE
 from src.models.transactions import Transaction
 from src.parsers.axis import AXIS_LAYOUT
 from src.parsers.base import BankParser
+from src.parsers.card_pdf import (
+    PdfLockedError,
+    card_for_bank,
+    card_for_folder,
+    extract_card_transactions,
+    pdf_is_locked,
+)
 from src.parsers.hdfc import HDFC_LAYOUT
 from src.parsers.sbi import SBI_LAYOUT, load_sbi_file
 from src.parsers.tabular import BankLayout, TabularStatementParser
@@ -38,6 +45,8 @@ def is_encrypted_statement(filepath: str) -> bool:
 
 def is_locked_statement(filepath: str, bank: str, passwords: dict[str, str]) -> bool:
     """Whether a statement is password-protected and cannot be opened with ``passwords`` (or the environment)."""
+    if filepath.lower().endswith(".pdf"):
+        return pdf_is_locked(filepath, _statement_password(bank, passwords)[1])
     if not is_encrypted_statement(filepath):
         return False
     try:
@@ -47,24 +56,35 @@ def is_locked_statement(filepath: str, bank: str, passwords: dict[str, str]) -> 
     return False
 
 
-def _decrypt_statement(filepath: str, bank: str, passwords: dict[str, str]) -> io.BytesIO:
-    """Decrypt a password-protected statement in memory; the decrypted bytes never touch disk.
+def _statement_password(bank: str, passwords: dict[str, str]) -> tuple[str, str]:
+    """``(source, password)`` for a bank's statements, Excel or PDF alike.
 
     The password comes from ``passwords[bank]`` (entered in the dashboard or read from the saved
     statement-password file), else the ``FIPRO_<BANK>_STATEMENT_PASSWORD`` /
     ``FIPRO_STATEMENT_PASSWORD`` environment variables.
     """
-    name = Path(filepath).name
-    bank_env_var = f"FIPRO_{bank}_STATEMENT_PASSWORD"
     if passwords.get(bank):
-        source, password = "the password entered for " + bank, passwords[bank]
-    else:
-        source = bank_env_var if os.environ.get(bank_env_var) else _DEFAULT_PASSWORD_ENV_VAR
-        password = os.environ.get(source, "")
+        return "the password entered for " + bank, passwords[bank]
+    bank_env_var = f"FIPRO_{bank}_STATEMENT_PASSWORD"
+    source = bank_env_var if os.environ.get(bank_env_var) else _DEFAULT_PASSWORD_ENV_VAR
+    return source, os.environ.get(source, "")
+
+
+def _locked_error(name: str, bank: str, source: str, password: str) -> StatementLockedError:
     if not password:
-        raise StatementLockedError(
-            f"{name} is password-protected; unlock it in `fipro dashboard` or set {bank_env_var} or {_DEFAULT_PASSWORD_ENV_VAR}"
+        return StatementLockedError(
+            f"{name} is password-protected; unlock it in `fipro dashboard` or set "
+            f"FIPRO_{bank}_STATEMENT_PASSWORD or {_DEFAULT_PASSWORD_ENV_VAR}"
         )
+    return StatementLockedError(f"Could not decrypt {name}: wrong password in {source}")
+
+
+def _decrypt_statement(filepath: str, bank: str, passwords: dict[str, str]) -> io.BytesIO:
+    """Decrypt a password-protected statement in memory; the decrypted bytes never touch disk."""
+    name = Path(filepath).name
+    source, password = _statement_password(bank, passwords)
+    if not password:
+        raise _locked_error(name, bank, source, password)
 
     decrypted = io.BytesIO()
     with open(filepath, "rb") as f:
@@ -73,11 +93,11 @@ def _decrypt_statement(filepath: str, bank: str, passwords: dict[str, str]) -> i
             office_file.load_key(password=password)
             office_file.decrypt(decrypted)
         except (InvalidKeyError, DecryptionError) as exc:
-            raise StatementLockedError(f"Could not decrypt {name}: wrong password in {source}") from exc
+            raise _locked_error(name, bank, source, password) from exc
 
     payload = decrypted.getvalue()
     if not _is_decrypted_statement(payload):
-        raise StatementLockedError(f"Could not decrypt {name}: wrong password in {source}")
+        raise _locked_error(name, bank, source, password)
     return io.BytesIO(payload)
 
 
@@ -119,8 +139,7 @@ def _adapter(layout: BankLayout, loader: Callable[[str], pd.DataFrame]) -> Parse
 
 @dataclass(slots=True)
 class ExtractedStatement:
-    parser: BankParser
-    dataframe: pd.DataFrame
+    bank: str
     transactions: list[Transaction]
 
 
@@ -136,6 +155,8 @@ class ParserRegistry:
         return [adapter.parser for adapter in self._adapters]
 
     def infer_bank_from_filename(self, filename: str) -> str:
+        if card := card_for_folder(filename):
+            return card.bank
         for adapter in self._adapters:
             if adapter.matches_filename(filename):
                 return adapter.parser.bank_name
@@ -185,10 +206,24 @@ class ParserRegistry:
         ``route_name`` overrides the filename used for parser routing (e.g. an input-relative
         path so a bank folder counts as a hint). Raises StatementLockedError when locked.
         """
+        if filepath.lower().endswith(".pdf"):
+            return self._extract_card_pdf(filepath, bank_hint, passwords or {})
         dataframe = self.load_dataframe(filepath, bank_hint=bank_hint, passwords=passwords)
         parser = self.route_parser(route_name or Path(filepath).name, dataframe)
         transactions = parser.extract_transactions(dataframe, filepath)
-        return ExtractedStatement(parser=parser, dataframe=dataframe, transactions=transactions)
+        return ExtractedStatement(bank=parser.bank_name, transactions=transactions)
+
+    @staticmethod
+    def _extract_card_pdf(filepath: str, bank_hint: str | None, passwords: dict[str, str]) -> ExtractedStatement:
+        card = card_for_bank(bank_hint or "")
+        if card is None:
+            raise ValueError(f"{Path(filepath).name} is not in a known card folder (hdfc_regalia, uni_visa, ...)")
+        source, password = _statement_password(card.bank, passwords)
+        try:
+            transactions = extract_card_transactions(card, filepath, password)
+        except PdfLockedError as exc:
+            raise _locked_error(Path(filepath).name, card.bank, source, password) from exc
+        return ExtractedStatement(bank=card.bank, transactions=transactions)
 
 
 def get_default_parser_registry() -> ParserRegistry:

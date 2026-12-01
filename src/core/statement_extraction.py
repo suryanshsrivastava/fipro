@@ -57,7 +57,7 @@ def extract_from_crawled_files(
             results.append(
                 ProcessingResult(
                     source_file=crawled.filepath,
-                    bank=extracted.parser.bank_name,
+                    bank=extracted.bank,
                     total_transactions=len(txns),
                     successful=len(txns),
                     failed=0,

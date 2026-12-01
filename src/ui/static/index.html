@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang=en>
+<head>
+<meta charset=UTF-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<title>Fipro Dashboard</title>
+<link rel="stylesheet" href="/static/dashboard.css">
+</head>
+<body>
+<aside id=side><div class=brand>Fipro</div>
+<nav id=tabs><button data-tab=month><i>▦</i>Monthly</button><button data-tab=tx><i>☰</i>Transactions</button><button data-tab=review><i>✎</i>Review<span class=n id=review_n></span></button><button data-tab=subs><i>↻</i>Subscriptions</button><button data-tab=work><i>⇪</i>Work claims<span class=n id=work_n></span></button><button data-tab=budgets><i>◐</i>Budgets</button><button data-tab=tasks><i>✓</i>Tasks<span class=n id=tasks_n></span></button></nav>
+</aside>
+<header>
+  <h1>Overview</h1>
+  <div class=subtitle id=summary>—</div>
+  <div class=subtitle id=coverage></div>
+</header>
+<section id=locked aria-label="Locked statements"></section>
+<div id=screen-month hidden></div>
+<section id=screen-review hidden>
+  <div class=head><h2>Review queue</h2><select id=p_month></select><span class=seg><button data-rv=list class=on>List</button><button data-rv=cal>Calendar</button></span></div>
+  <div class=sub>Payees with no category yet, most transactions first. Label each once: a friend as Settlements/Friends (kept out of spend and income), a driver or shop as a normal category. Nothing is guessed.</div>
+  <div class=list id=p_list></div>
+  <div id=p_cal hidden><div class=cal id=p_grid></div><div class=list id=p_day></div></div>
+</section>
+<section id=screen-subs hidden></section>
+<section id=screen-work hidden></section>
+<section id=screen-tasks hidden></section>
+<section id=screen-budgets hidden></section>
+<div id=screen-tx>
+<div class=toolbar>
+  <input type=text id=search placeholder="Search description..." oninput="render()">
+  <select id=bank_filter onchange="render()"><option value="">All banks</option></select>
+  <datalist id=categories></datalist>
+  <select id=category_filter onchange="render()"><option value="">All categories</option><option value=__none__>Uncategorized</option></select>
+  <select id=type_filter onchange="render()"><option value="">All types</option><option value=debit>Debit</option><option value=credit>Credit</option><option value=internal_transfer>Transfer</option></select>
+  <select id=month_filter onchange="localStorage.month=this.value;render()"><option value="">All months</option></select>
+  <select id=freq_filter onchange="render()"><option value="">Any frequency</option><option value=detected>Detected monthly</option><option value=Monthly>Monthly (recurring)</option><option value=Once>Once</option></select>
+  <button id=confirm_all onclick="confirmShown()">✓ Confirm all</button>
+  <div class=stat-badge>Total <span class=val id=total>0</span></div>
+  <div class=stat-badge>Filtered <span class=val id=filtered>0</span></div>
+  <div class=stat-badge>Net <span class=val id=net>0</span></div>
+</div>
+<div class=table-wrap>
+  <table id=table>
+    <thead id=thead></thead>
+    <tbody id=tbody></tbody>
+  </table>
+  <div class=empty id=empty style="display:none">No transactions match your filters.</div>
+</div>
+<div class=footer>
+  <span id=range>—</span>
+  <span>Fipro</span>
+</div>
+</div>
+<div id=modal><div class=box><h2 id=m_title></h2><div class=sub id=m_sub></div><div class=list id=m_list></div><div class=other id=m_other><label>Unticked rows: <b id=m_other_n></b> — optionally give them another category <input id=m_other_cat list=categories placeholder="Leave empty to keep them uncategorised"></label></div><div class=foot><label><input type=checkbox id=m_all checked> Select all</label><label id=m_rem_l><input type=checkbox id=m_rem checked> Remember for future statements</label><span class=sp id=m_err></span><button class=no id=m_cancel>Cancel</button><button class=go id=m_go></button></div></div></div>
+<script>
+const DATA = {{DATA}};
+const LOCKED = {{LOCKED}};
+const DUES = {{DUES}};  // per card: bank, due date, total, days left, paid
+const GAPS = {{GAPS}};  // [bank, first uncovered day, last uncovered day]
+const SUGGESTIONS = {{SUGGESTIONS}};  // counterparty -> {category, probability}, from `fipro suggest`
+</script>
+<script src="/static/dashboard.js"></script>
+</body>
+</html>
