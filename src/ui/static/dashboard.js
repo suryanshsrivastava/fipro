@@ -475,6 +475,7 @@ async function loadBudgetScreen(m) {
   budgetMonth = s.month; budgets = data.budgets || {};
   box.innerHTML = `<div class=m-head><h2>Budgets</h2><select id=bg_pick>${data.months.map(x => `<option value=${x} ${x === s.month ? 'selected' : ''}>${x}</option>`).join('')}</select></div>` + budgetCard(s);
   $('bg_pick').onchange = e => loadBudgetScreen(e.target.value);
+  wireBudget(box);
 }
 function wireBudget(box) {
   box.querySelectorAll('[data-edit]').forEach(a => a.onclick = () => {
