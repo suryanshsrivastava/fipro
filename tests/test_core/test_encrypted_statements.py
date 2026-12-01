@@ -131,6 +131,31 @@ def test_dashboard_lists_only_statements_the_saved_passwords_cannot_open(tmp_pat
     assert locked_statements(settings) == []
 
 
+def test_dashboard_lists_a_card_pdf_until_its_password_is_saved(tmp_path, monkeypatch):
+    from pypdf import PdfWriter
+
+    from src.ui.dashboard import locked_statements
+
+    for var in ("FIPRO_UNI_VISA_STATEMENT_PASSWORD", "FIPRO_STATEMENT_PASSWORD"):
+        monkeypatch.delenv(var, raising=False)
+    statement = tmp_path / "input" / "uni_visa" / "statement.pdf"
+    statement.parent.mkdir(parents=True)
+    writer = PdfWriter()
+    writer.add_blank_page(width=200, height=200)
+    writer.encrypt(PASSWORD)
+    writer.write(statement)
+    passwords_path = tmp_path / "statement_passwords.json"
+    config = _config(tmp_path)
+    config["paths"]["statement_passwords"] = str(passwords_path)
+    config["processing"]["supported_extensions"] = ["pdf"]
+    settings = Settings.from_config(config)
+
+    assert [group["bank"] for group in locked_statements(settings)] == ["UNI_VISA"]
+
+    passwords_path.write_text(json.dumps({"UNI_VISA": PASSWORD}))
+    assert locked_statements(settings) == []
+
+
 def test_locked_statement_stays_in_input_and_previous_exports_survive(tmp_path, encrypted_statement):
     previous_export = tmp_path / "output" / "dashboard_data.csv"
     previous_export.parent.mkdir()

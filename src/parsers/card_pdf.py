@@ -33,6 +33,16 @@ class PdfLockedError(ValueError):
     """The PDF is encrypted and the password is missing or wrong."""
 
 
+def pdf_is_locked(filepath: str, password: str) -> bool:
+    """Whether the PDF is encrypted and ``password`` does not open it. An unreadable PDF is a parse
+    error for ``fipro process`` to report, not a locked one."""
+    try:
+        reader = PdfReader(filepath)
+        return bool(reader.is_encrypted and not reader.decrypt(password))
+    except PdfReadError:
+        return False
+
+
 def read_pdf_lines(filepath: str, password: str) -> list[str]:
     """The text lines of a statement PDF, decrypted in memory."""
     try:

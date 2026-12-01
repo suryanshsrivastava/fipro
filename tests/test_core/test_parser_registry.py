@@ -65,6 +65,6 @@ def test_extract_transactions_uses_single_registry_policy(tmp_path):
     sample = tmp_path / "sample.dummy"
     sample.write_bytes(b"x")
     extracted = registry.extract_transactions(str(sample))
-    assert extracted.parser.bank_name == "DUMMY"
+    assert extracted.bank == "DUMMY"
     assert len(extracted.transactions) == 1
     assert extracted.transactions[0].source_file == str(sample)
